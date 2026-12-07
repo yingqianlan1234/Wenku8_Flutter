@@ -3,11 +3,22 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'online_component.dart';
 
-/// Bounded cover cache. Source previews use local seeds only.
+/// Bounded cover cache. Remote cover readers may be supplied by active sources.
 abstract final class LegacyCover {
-  static final _cache = LegacyCoverCache(request: (_) => unavailableOnline());
+  static Future<Uint8List?> Function(int aid, String? url)? coverReader;
+  static final _urls = <int, String>{};
+  static final _cache = LegacyCoverCache(
+    request: (aid) {
+      final reader = coverReader;
+      if (reader == null) return unavailableOnline();
+      return reader(aid, _urls[aid]);
+    },
+  );
   static Uint8List? peek(int aid, {String? url}) => _cache.peek(aid);
-  static Future<Uint8List> bytes(int aid, {String? url}) => _cache.load(aid);
+  static Future<Uint8List> bytes(int aid, {String? url}) {
+    if (url != null && url.isNotEmpty) _urls[aid] = url;
+    return _cache.load(aid);
+  }
 
   /// Explicit local fixtures never query a remote cover endpoint.
   static void seedLocalBytes(int aid, Uint8List bytes) =>

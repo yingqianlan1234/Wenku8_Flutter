@@ -126,6 +126,8 @@ import 'wenku_features.dart';
 import 'legacy_import_page.dart';
 import 'legacy_transport.dart';
 import 'review_pages.dart';
+import 'sources/book_source_manager.dart';
+import 'sources/book_source_page.dart';
 
 export 'app_ui.dart' show sectionHeader;
 
@@ -205,6 +207,8 @@ class HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
   int _tab = 0;
   double _tabDirection = 1;
   int? _outgoingTab;
+  BookSourceManager? _sourceManager;
+  int _lastSourceRevision = -1;
   bool _searchOpen = false;
   bool _searchMounted = false;
   bool _searchCovered = false;
@@ -344,6 +348,32 @@ class HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     _searchFeed.setBlockedTags(widget.state.blockedTags);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextManager = BookSourceScope.maybeOf(context);
+    if (!identical(nextManager, _sourceManager)) {
+      _sourceManager?.removeListener(_onSourceManagerChanged);
+      _sourceManager = nextManager;
+      if (nextManager != null) {
+        _lastSourceRevision = nextManager.sourceRevision;
+        nextManager.addListener(_onSourceManagerChanged);
+      }
+    }
+  }
+
+  void _onSourceManagerChanged() {
+    final manager = _sourceManager;
+    if (!mounted || manager == null) return;
+    if (manager.sourceRevision == _lastSourceRevision) return;
+    _lastSourceRevision = manager.sourceRevision;
+    _searchStarted = false;
+    unawaited(_catalog.resetForSourceChange());
+    if (_searchOpen && _searchScope == 0) {
+      unawaited(_searchFeed.resetForSourceChange());
+    }
+  }
+
   void _navigationChanged() {
     if (!mounted) return;
     final tabs = _navigation.tabs;
@@ -383,6 +413,7 @@ class HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _sourceManager?.removeListener(_onSourceManagerChanged);
     widget.state.blockedTagsChanges.removeListener(_blockedTagsChanged);
     _navigation.removeListener(_navigationChanged);
     _navigation.dispose();
@@ -1013,22 +1044,28 @@ class DiscoverPage extends StatelessWidget {
   final String? categoryTitle;
   final void Function(BuildContext context)? onChooseCategory;
 
-  Widget buildHeader(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: const ArchiveMasthead(
-          title: '轻小说文库',
-          code: 'WENKU8 / READING ARCHIVE',
-          brand: true,
+  Widget buildHeader(BuildContext context) {
+    final source =
+        (BookSourceScope.maybeOf(context) ?? BookSourceManager.shared)?.current;
+    return Row(
+      children: [
+        Expanded(
+          child: ArchiveMasthead(
+            title: source?.name ?? '轻小说 · 多源',
+            code: source == null
+                ? 'SOURCES / READING ARCHIVE'
+                : '${source.id.toUpperCase()} / READING ARCHIVE',
+            brand: true,
+          ),
         ),
-      ),
-      GlassIconButton(
-        icon: CupertinoIcons.search,
-        label: '搜索',
-        onPressed: onSearch,
-      ),
-    ],
-  );
+        GlassIconButton(
+          icon: CupertinoIcons.search,
+          label: '搜索',
+          onPressed: onSearch,
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) => ActiveListenableBuilder(
@@ -1114,19 +1151,19 @@ class DiscoverPage extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   ?returnToLatest,
-                  if (feed?.publication != null &&
-                      WenkuFeaturesScope.maybeOf(context) != null)
+                  if (BookSourceScope.maybeOf(context) ??
+                          BookSourceManager.shared
+                      case final manager?)
                     GlassTextButton(
                       onPressed: () => pushNovelPage<void>(
                         context,
-                        WenkuAccountPage(
-                          account: WenkuFeaturesScope.maybeOf(context)!.account,
-                          state: state,
-                          repository: repository,
+                        BookSourcePage(
+                          manager: manager,
+                          reduceMotion: state.reduceMotion,
                         ),
                         reduceMotion: state.reduceMotion,
                       ),
-                      child: const AppText('查看账号连接'),
+                      child: const AppText('切换或配置书源'),
                     ),
                 ],
               ),

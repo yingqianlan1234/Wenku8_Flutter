@@ -12,7 +12,10 @@ import 'app_window_insets.dart';
 import 'app_licenses.dart';
 import 'app_repository.dart';
 import 'catalog.dart';
-import 'legacy_wenku_repository.dart';
+import 'legacy_cover.dart';
+import 'legacy_transport.dart';
+import 'sources/book_source_manager.dart';
+import 'sources/multi_source_repository.dart';
 import 'library_state.dart';
 import 'local_platform.dart';
 import 'local_series_actions.dart';
@@ -79,10 +82,17 @@ Future<void> main() async {
       WidgetsBinding.instance.platformDispatcher.platformBrightness,
   };
   SystemChrome.setSystemUIOverlayStyle(novelSystemUiStyle(brightness));
+  final sourceManager = await BookSourceManager.load();
   final WenkuAccount? account = LocalPlatform.fileActions
       ? WenkuAccount()
       : null;
-  const remote = LegacyWenkuRepository();
+  final remote = MultiSourceRepository(manager: sourceManager);
+  LegacyTransport.illustrationReader = remote.fetchImageBytes;
+  LegacyCover.coverReader = (aid, url) async {
+    final resolved = url ?? sourceManager.coverUrlForBook(aid);
+    if (resolved == null || resolved.isEmpty) return null;
+    return remote.fetchImageBytes(resolved);
+  };
   final repository = LocalPlatform.fileActions
       ? await openApplicationLibrary(remote: remote, network: network)
       : const DemoNovelRepository();
@@ -125,6 +135,7 @@ Future<void> main() async {
     NovelApp(
       state: state,
       repository: repository,
+      sourceManager: sourceManager,
       features: features,
       listening: listening,
       network: network,
@@ -160,6 +171,7 @@ class NovelApp extends StatefulWidget {
     super.key,
     required this.state,
     required this.repository,
+    this.sourceManager,
     this.features,
     this.listening,
     this.updates,
@@ -168,6 +180,7 @@ class NovelApp extends StatefulWidget {
 
   final LibraryState state;
   final NovelRepository repository;
+  final BookSourceManager? sourceManager;
   final WenkuFeatures? features;
   final ListeningController? listening;
   final AppUpdates? updates;
@@ -671,7 +684,7 @@ class _NovelAppState extends State<NovelApp> with WidgetsBindingObserver {
         _lastTypeface = state.appFontId;
         return MaterialApp(
           navigatorKey: _navigator,
-          title: '轻小说文库',
+          title: '轻小说 · 多源版',
           locale: state.language.locale ?? _systemLocale,
           supportedLocales: const [
             Locale('zh', 'CN'),
@@ -720,16 +733,21 @@ class _NovelAppState extends State<NovelApp> with WidgetsBindingObserver {
                             controller: listening,
                             child: LanSyncScope(
                               sync: _lanSync,
-                              child: WenkuFeaturesScope(
-                                features: features,
-                                child: ReaderHandoffScope(
-                                  navigation: _readerHandoff,
-                                  child: LanHandoffMonitor(
-                                    handoff: _lanSync?.handoff,
-                                    onContinue: _continueNearbyBook,
-                                    reduceMotion: state.effectiveReduceMotion,
-                                    noticeWrapper: _nearbyNotice,
-                                    child: child!,
+                              child: BookSourceScope(
+                                manager:
+                                    widget.sourceManager ??
+                                    BookSourceManager.shared!,
+                                child: WenkuFeaturesScope(
+                                  features: features,
+                                  child: ReaderHandoffScope(
+                                    navigation: _readerHandoff,
+                                    child: LanHandoffMonitor(
+                                      handoff: _lanSync?.handoff,
+                                      onContinue: _continueNearbyBook,
+                                      reduceMotion: state.effectiveReduceMotion,
+                                      noticeWrapper: _nearbyNotice,
+                                      child: child!,
+                                    ),
                                   ),
                                 ),
                               ),

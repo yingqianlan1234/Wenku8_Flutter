@@ -14,7 +14,8 @@ import 'pages.dart' show SettingsPage;
 import 'ui_notifiers.dart';
 import 'updates/app_updates.dart';
 import 'updates/update_page.dart';
-import 'wenku_features.dart';
+import 'sources/book_source_manager.dart';
+import 'sources/book_source_page.dart';
 
 class MyPage extends StatelessWidget {
   const MyPage({
@@ -34,8 +35,9 @@ class MyPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final features = WenkuFeaturesScope.maybeOf(context);
     final updates = AppUpdatesScope.maybeOf(context);
+    final sourceManager =
+        BookSourceScope.maybeOf(context) ?? BookSourceManager.shared;
     return GlassHeaderLayout(
       showHeader: showHeader,
       header: buildHeader(context),
@@ -49,126 +51,96 @@ class MyPage extends StatelessWidget {
               context,
             ).copyWith(bottom: DockLayout.scrollPaddingOf(context)),
             children: [
-              AnimatedBuilder(
-                animation: Listenable.merge([
-                  features?.account ?? state.bookmarkChanges,
-                  ?features?.shelfSync,
-                ]),
-                builder: (context, _) {
-                  final account = features?.account;
-                  final profile = account?.profile;
-                  return ContentPanel(
-                    key: const ValueKey('my-account'),
-                    onTap: account == null
-                        ? null
-                        : () => pushNovelPage<void>(
-                            context,
-                            WenkuAccountPage(
-                              account: account,
-                              state: state,
-                              repository: repository,
+              if (sourceManager != null) ...[
+                AnimatedBuilder(
+                  animation: sourceManager,
+                  builder: (context, _) {
+                    final active = sourceManager.current;
+                    return ContentPanel(
+                      key: const ValueKey('my-book-source'),
+                      onTap: () => pushNovelPage<void>(
+                        context,
+                        BookSourcePage(
+                          manager: sourceManager,
+                          reduceMotion: state.reduceMotion,
+                        ),
+                        reduceMotion: state.reduceMotion,
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Image.asset(
+                              'assets/branding/app-icon.png',
+                              width: 56,
+                              height: 56,
+                              cacheWidth:
+                                  (56 *
+                                          MediaQuery.devicePixelRatioOf(
+                                            context,
+                                          ))
+                                      .ceil(),
+                              cacheHeight:
+                                  (56 *
+                                          MediaQuery.devicePixelRatioOf(
+                                            context,
+                                          ))
+                                      .ceil(),
                             ),
-                            reduceMotion: state.reduceMotion,
                           ),
-                    child: Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: account?.authenticated == true
-                              ? SizedBox(
-                                  width: 56,
-                                  height: 56,
-                                  child: account?.avatar == null
-                                      ? const ArchiveIcon(
-                                          CupertinoIcons.person_crop_circle,
-                                          size: 40,
-                                        )
-                                      : Image.memory(
-                                          account!.avatar!,
-                                          fit: BoxFit.cover,
-                                          cacheWidth:
-                                              (56 *
-                                                      MediaQuery.devicePixelRatioOf(
-                                                        context,
-                                                      ))
-                                                  .ceil(),
-                                          errorBuilder: (_, _, _) =>
-                                              const ArchiveIcon(
-                                                CupertinoIcons
-                                                    .person_crop_circle,
-                                                size: 40,
-                                              ),
-                                        ),
-                                )
-                              : Image.asset(
-                                  'assets/branding/app-icon.png',
-                                  width: 56,
-                                  height: 56,
-                                  cacheWidth:
-                                      (56 *
-                                              MediaQuery.devicePixelRatioOf(
-                                                context,
-                                              ))
-                                          .ceil(),
-                                  cacheHeight:
-                                      (56 *
-                                              MediaQuery.devicePixelRatioOf(
-                                                context,
-                                              ))
-                                          .ceil(),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                AppText(
+                                  active.name,
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              AppText(
-                                account?.authenticated == true
-                                    ? profile?.displayName ?? '文库账号'
-                                    : '登录文库账号',
-                                style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w600,
+                                const SizedBox(height: 6),
+                                AppText(
+                                  '当前在线书源 · 点击切换或导入自定义书源（共 ${sourceManager.allSources.length} 个）',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.5,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 7),
-                              AppText(
-                                account?.authenticated == true
-                                    ? profile == null
-                                          ? '账号已连接'
-                                          : '${profile.score} 积分 · ${profile.rank}${features?.shelfSync == null
-                                                ? ''
-                                                : features!.shelfSync!.syncing
-                                                ? '\n书架正在同步'
-                                                : features.shelfSync!.error != null
-                                                ? '\n书架待同步 · ${features.shelfSync!.error}'
-                                                : features.shelfSync!.syncedAt != null
-                                                ? '\n书架已与文库同步'
-                                                : ''}'
-                                    : '轻小说文库账号 · 云书架与每日签到',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  height: 1.6,
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        const ArchiveIcon(
-                          CupertinoIcons.chevron_right,
-                          size: 14,
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          const ArchiveIcon(
+                            CupertinoIcons.chevron_right,
+                            size: 14,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 14),
+                FeatureEntry(
+                  key: const ValueKey('my-sources-entry'),
+                  title: '书源管理',
+                  subtitle: '切换轻小说机翻机器人 / 轻之文库 / 导入 Legado 书源',
+                  icon: CupertinoIcons.globe,
+                  onTap: () => pushNovelPage<void>(
+                    context,
+                    BookSourcePage(
+                      manager: sourceManager,
+                      reduceMotion: state.reduceMotion,
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: 24),
+                    reduceMotion: state.reduceMotion,
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
               FeatureEntry(
                 key: const ValueKey('my-statistics'),
                 title: '统计',
