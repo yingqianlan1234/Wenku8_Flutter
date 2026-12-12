@@ -48,7 +48,19 @@ def main():
     args = parser.parse_args()
     token = os.environ.get('ACTIVITY_EXPORT_TOKEN')
     if not token:
-        raise SystemExit('Configure the aggregate export credential before publishing activity data.')
+        # No credential configured (e.g. a fork without the upstream secret):
+        # emit a valid empty snapshot so the page still deploys, with the
+        # activity section showing as empty instead of blocking the publish.
+        empty = {'schema': 1, 'timezone': 'Asia/Shanghai',
+                 'asOf': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+                 'firstDay': None, 'days': []}
+        validate_snapshot(empty)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        temporary = args.output.with_suffix('.tmp')
+        temporary.write_text(json.dumps(empty, ensure_ascii=False, separators=(',', ':')) + '\n')
+        temporary.replace(args.output)
+        print('::warning::ACTIVITY_EXPORT_TOKEN is not configured; publishing without activity data.')
+        return
     request = Request('https://app.3952039.xyz/client/check', method='POST',
                       data=b'{"schema":1,"mode":"activity-snapshot"}',
                       headers={'Authorization': f'Bearer {token}', 'X-Activity-Snapshot': '1',
