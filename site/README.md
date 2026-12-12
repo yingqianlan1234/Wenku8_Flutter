@@ -21,3 +21,5 @@ python3 tools/build_project_site.py --activity-snapshot build/activity-snapshot.
 The original `python3 tools/build_project_site.py` entry point also works without credentials; activity is shown as unavailable rather than fabricated zeroes. Do not publish that data-free preview over the scheduled production build.
 
 To rotate the read-only export credential, update the Worker secret and the matching repository secret together, then run a manual workflow. Keep the last working Worker version for rollback. Never place credentials in the template, JavaScript, snapshot, logs, or Git history.
+
+GitHub Pages is deployed from GitHub Actions (Settings → Pages → Source: GitHub Actions).
